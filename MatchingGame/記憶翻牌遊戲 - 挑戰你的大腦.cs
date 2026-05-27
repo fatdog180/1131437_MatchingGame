@@ -24,7 +24,11 @@ namespace MatchingGame
             "b", "b", "v", "v", "w", "w", "z", "z"
         };
 
-        int timeLeft = 60;
+        // 新增這兩個變數來控制關卡
+        int currentLevel = 1; // 目前關卡
+        int maxLevel = 3;     // 總關卡數
+
+        int timeLeft;         // 移除原本的 "= 60"，改由程式動態給予
 
         // 記錄玩家點擊的標籤
         Label firstClicked = null;
@@ -34,11 +38,16 @@ namespace MatchingGame
             InitializeComponent();
             // 呼叫設定雙重緩衝的方法，消除 TableLayoutPanel 的閃爍
             EnableDoubleBuffering(tableLayoutPanel1);
-            AssignIconsToSquares();
+            SetupNextLevel();
 
             // 【新增這行】將音量調小
             bgmPlayer.Volume = 0.2;
             bgmPlayer.Open(new Uri("Green Greens - Kirby Super Star OST.mp3", UriKind.Relative));
+            bgmPlayer.MediaEnded += (sender, e) =>
+            {
+                bgmPlayer.Stop();
+                bgmPlayer.Play();
+            };
             bgmPlayer.Play();
         }
 
@@ -48,6 +57,39 @@ namespace MatchingGame
             typeof(Control).InvokeMember("DoubleBuffered",
                 BindingFlags.SetProperty | BindingFlags.Instance | BindingFlags.NonPublic,
                 null, control, new object[] { true });
+        }
+
+        private void SetupNextLevel()
+        {
+            // 依據目前關卡設定挑戰時間 (難度遞增)
+            if (currentLevel == 1) timeLeft = 60;
+            else if (currentLevel == 2) timeLeft = 45;
+            else if (currentLevel == 3) timeLeft = 30;
+
+            lblTime.Text = "剩餘時間: " + timeLeft + " 秒";
+
+            bgmPlayer.Stop();
+            bgmPlayer.Play();
+
+            // 1. 將所有卡牌重新蓋上 (恢復藍色背景與隱藏前景色)
+            foreach (Control control in tableLayoutPanel1.Controls)
+            {
+                Label iconLabel = control as Label;
+                if (iconLabel != null)
+                {
+                    iconLabel.BackColor = Color.CornflowerBlue;
+                    iconLabel.ForeColor = iconLabel.BackColor; // 讓字體顏色等於背景色以隱藏圖案
+                }
+            }
+
+            // 2. 清除點擊狀態
+            firstClicked = null;
+            secondClicked = null;
+
+            // 3. 重新洗牌並分發圖案
+            AssignIconsToSquares();
+
+            // (注意：你的 AssignIconsToSquares() 裡面如果原本就有 gameTimer.Start()，這裡就不需要再寫一次；如果沒有，請在這裡補上 gameTimer.Start();)
         }
 
         private void AssignIconsToSquares()
@@ -157,34 +199,45 @@ namespace MatchingGame
 
         private void CheckForWinner()
         {
-            // 檢查每一個格子裡的標籤
+            // 檢查每一個格子裡的標籤，看是否還有蓋著的牌
             foreach (Control control in tableLayoutPanel1.Controls)
             {
                 Label iconLabel = control as Label;
                 if (iconLabel != null)
                 {
-                    // 如果還有任何一個標籤的 前景色 等於 背景色 (代表還是蓋著的)
-                    // 就直接 return 結束這個方法，代表還沒過關
+                    // 若前景色等於背景色，代表還有牌沒翻開，直接 return 繼續遊戲
                     if (iconLabel.ForeColor == iconLabel.BackColor)
                         return;
                 }
             }
 
-            // 如果迴圈順利跑完都沒有 return，代表所有牌都翻開了！
+            // --- 執行到這裡，代表這關的 16 張牌都配對成功了 ---
 
-            // 【新增這行】：停止背景音樂
-            bgmPlayer.Stop();
-            gameTimer.Stop(); // 順便把倒數計時器也停下來，免得過關了還在倒數
+            gameTimer.Stop(); // 先暫停計時器
 
-            // 播放過關音效 (這裡的 win_sound 請替換成你在資源檔裡的名稱)
-            System.Media.SoundPlayer player = new System.Media.SoundPlayer(Properties.Resources.win_sound);
-            player.Play();
+            if (currentLevel < maxLevel)
+            {
+                // 【情況 A：完成當前關卡，準備進入下一關】
+                System.Media.SoundPlayer player = new System.Media.SoundPlayer(Properties.Resources.win_sound);
+                player.Play(); // 可以播放過關音效
 
-            // 跳出過關訊息
-            MessageBox.Show("恭喜你！找出了所有的配對！", "遊戲結束");
+                MessageBox.Show($"恭喜通過第 {currentLevel} 關！\n準備好迎接下一關了嗎？", "進入下一關");
 
-            // 過關後關閉遊戲 (或者你也可以嘗試寫一個重製遊戲的邏輯)
-            Close();
+                currentLevel++;       // 關卡 +1
+                SetupNextLevel();     // 重置牌面與時間，開始下一關
+            }
+            else
+            {
+                // 【情況 B：完成第 3 關，真正通關！】
+                bgmPlayer.Stop(); // 關閉背景音樂
+
+                // 播放最終通關音效 (這裡也可以另外準備一個超級破關的音效)
+                System.Media.SoundPlayer player = new System.Media.SoundPlayer(Properties.Resources.win_sound);
+                player.Play();
+
+                MessageBox.Show("太神啦！你成功突破了所有關卡！", "完全通關");
+                Close(); // 關閉遊戲
+            }
         }
 
         private void gameTimer_Tick(object sender, EventArgs e)
